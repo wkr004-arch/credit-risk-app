@@ -4,9 +4,9 @@ import pickle
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="Consumer Credit Risk | William Robinson and Adam Hanselman")
-st.title("Consumer Credit Risk | William Robinson and Adam Hanselman")
-st.caption("Authors: William Robinson and Adam Hanselman")
+st.set_page_config(page_title="Consumer Credit Risk")
+st.title("Consumer Credit Risk")
+st.markdown("**Authors: William Robinson and Adam Hanselman**")
 st.caption("ANOP 330 class demo. Use example applicant information.")
 
 model_path = Path(__file__).with_name("model.pkl")
