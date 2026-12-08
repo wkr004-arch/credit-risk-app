@@ -1,67 +1,72 @@
-# Streamlit ML web app demo: loan default prediction
-# Loads a model saved with pickle (model.pkl) and predicts for one new customer.
-# Deploy by uploading app.py, model.pkl and requirements.txt to GitHub,
-# then creating an app on Streamlit Community Cloud.
-
-import streamlit as st
-import pandas as pd
+from pathlib import Path
 import pickle
 
-# --- Page setup (must be the first Streamlit command) ---
-st.set_page_config(page_title="Loan Default ML Predictor", layout="centered")
+import pandas as pd
+import streamlit as st
 
-# --- Open the file and load the model ---
-file_to_load = 'model.pkl'
-with open(file_to_load, 'rb') as file:
-    loaded_model = pickle.load(file)
+st.set_page_config(page_title="Consumer Credit Risk | William Robinson and Adam Hanselman")
+st.title("Consumer Credit Risk | William Robinson and Adam Hanselman")
+st.caption("Authors: William Robinson and Adam Hanselman")
+st.caption("ANOP 330 class demo. Use example applicant information.")
 
-# --- Streamlit UI ---
-st.title("Loan Default Prediction")
-st.markdown("Enter a potential loan customer's details to predict their risk of default.")
+model_path = Path(__file__).with_name("model.pkl")
+if not model_path.is_file():
+    st.error("Add model.pkl to the same GitHub folder as app.py.")
+    st.stop()
 
-# User input. The ranges match the data the model was trained on.
-ownhome = st.checkbox("Owns their home?")
-income = st.number_input("Annual income ($)", min_value=10000, max_value=300000, value=65000, step=1000)
-dti = st.slider("Debt-to-income ratio (%)", 0.0, 40.0, 17.0, 0.5)
-fico = st.slider("FICO score", 660, 845, 690)
+with model_path.open("rb") as model_file:
+    package = pickle.load(model_file)
 
-# The decision threshold turns a probability into a class.
-# 0.50 gives the same class as loaded_model.predict().
-threshold = st.slider("Decision threshold (flag as Default at or above this probability)", 0.05, 0.95, 0.50, 0.05)
+ranges = package["input_ranges"]
+home_options = {
+    "RENT": "Rent",
+    "MORTGAGE": "Mortgage",
+    "OWN": "Own",
+    "OTHER": "Other",
+}
+purpose_options = {
+    "debt_consolidation": "Debt consolidation",
+    "credit_card": "Credit card",
+    "home_improvement": "Home improvement",
+    "small_business": "Small business",
+    "other": "Other",
+}
 
-# --- Prediction ---
-if st.button("Predict Loan Default"):
-    # Column names and column order must match the training data
-    new_customer = pd.DataFrame({
-        'home_ownership': [int(ownhome)],
-        'income': [income],
-        'dti': [dti],
-        'fico': [fico]
-    })
-
-    # Output 1: predicted probability of default (class 1 = default)
-    prob_default = loaded_model.predict_proba(new_customer)[0, 1]
-
-    # Output 2: predicted class, using the decision threshold
-    if prob_default >= threshold:
-        predicted_class = "Default"
-    else:
-        predicted_class = "Not Default"
-
-    # Display both outputs
-    st.write(f"Predicted probability of default: **{prob_default:.2f}**")
-    if predicted_class == "Default":
-        st.error(f"Predicted class: **{predicted_class}**")
-    else:
-        st.success(f"Predicted class: **{predicted_class}**")
-
-    # Show the two probabilities as a simple bar chart
-    chart_data = pd.DataFrame(
-        {'Probability': [prob_default, 1 - prob_default]},
-        index=['Default', 'Not Default']
+with st.form("loan_application"):
+    values = {}
+    for name, label, example, step in [
+        ("fico_n", "FICO score", 690.0, 0.5),
+        ("revenue", "Annual income ($)", 60000.0, 1000.0),
+        ("loan_amnt", "Loan amount ($)", 15000.0, 100.0),
+        ("dti_n", "Debt-to-income ratio (%)", 20.0, 0.1),
+    ]:
+        low, high = map(float, ranges[name])
+        values[name] = st.number_input(
+            label, min_value=low, max_value=high,
+            value=min(max(example, low), high), step=step,
+        )
+    values["home_ownership_n"] = st.selectbox(
+        "Home ownership", list(home_options), format_func=home_options.get
     )
-    st.write("Prediction breakdown:")
-    st.bar_chart(chart_data)
+    values["purpose_group"] = st.selectbox(
+        "Loan purpose", list(purpose_options), format_func=purpose_options.get
+    )
+    submitted = st.form_submit_button("Estimate default risk")
 
-st.markdown("---")
-st.markdown("**Developed by Matt Bailey as a simple ML web app demo** | Powered by Streamlit")
+if submitted:
+    applicant = pd.DataFrame([values])
+    applicant["loan_to_income"] = applicant["loan_amnt"] / applicant["revenue"]
+    applicant = pd.get_dummies(
+        applicant, columns=["home_ownership_n", "purpose_group"], dtype=int
+    )
+    applicant = applicant.reindex(columns=package["columns"], fill_value=0)
+
+    probability = package["model"].predict_proba(applicant)[0, 1]
+    cutoff = package["cutoff"]
+    high_risk = bool(probability >= cutoff)
+    predicted_class = "Default" if high_risk else "Fully paid"
+    recommendation = "Send to credit committee" if high_risk else "Approve"
+
+    st.metric("Estimated probability of default", f"{probability:.1%}")
+    st.write(f"Predicted class at the {cutoff:.0%} cutoff: **{predicted_class}**")
+    st.write(f"Recommendation: **{recommendation}**")
